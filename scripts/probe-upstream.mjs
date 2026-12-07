@@ -18,7 +18,7 @@ const FIELD = "movies?per_page=1&_fields=id,date,slug";
 
 const BASES = (process.env.PELIS_BASES ||
   process.env.PELIS_BASE ||
-  "https://ev.pelislatinohd.com,https://pelislatinohd.com")
+  "https://www.pelislatinohd.com,https://ev.pelislatinohd.com,https://pelislatinohd.com")
   .split(",")
   .map((s) => s.trim().replace(/\/+$/, ""))
   .filter(Boolean);

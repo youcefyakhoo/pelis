@@ -13,7 +13,7 @@ on:
       bases:
         description: "Hosts a probar, separados por coma"
         required: false
-        default: "https://ev.pelislatinohd.com,https://pelislatinohd.com"
+        default: "https://www.pelislatinohd.com,https://ev.pelislatinohd.com,https://pelislatinohd.com"
 
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
 
       - name: Probe upstream API
         env:
-          PELIS_BASES: ${{ inputs.bases }}
+          PELIS_BASES: ${{ inputs.bases || 'https://www.pelislatinohd.com,https://ev.pelislatinohd.com,https://pelislatinohd.com' }}
         run: node scripts/probe-upstream.mjs
         continue-on-error: true
 
