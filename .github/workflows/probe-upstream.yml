@@ -30,7 +30,7 @@ jobs:
 
       - name: Probe upstream API
         env:
-          PELIS_BASES: ${{ inputs.bases || 'https://www.pelislatinohd.com,https://ev.pelislatinohd.com,https://pelislatinohd.com' }}
+          PELIS_BASES: ${{ inputs.bases || 'https://pelislatinohd.com.ve,https://www.pelislatinohd.com.ve,https://pelislatinohd.tv,https://pelislatinohd.nu,https://pelislatinohd.la,https://pelislatinohd.net' }}
         run: node scripts/probe-upstream.mjs
         continue-on-error: true
 
