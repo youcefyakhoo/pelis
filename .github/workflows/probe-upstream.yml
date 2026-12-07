@@ -1,0 +1,35 @@
+name: probe-upstream
+
+# Diagnóstico del origen (API WordPress) del catálogo.
+#
+# ¿Para qué sirve? Cuando "update-catalog" avisa de que ningún origen responde,
+# lanza este workflow a mano (Actions > probe-upstream > Run workflow) para ver,
+# en las anotaciones y en el Summary del run, qué host sigue sirviendo el sitio
+# y cuál perdió /wp-json. No modifica nada y nunca falla el job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bases:
+        description: "Hosts a probar, separados por coma"
+        required: false
+        default: "https://ev.pelislatinohd.com,https://pelislatinohd.com"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Probe upstream API
+        env:
+          PELIS_BASES: ${{ inputs.bases }}
+        run: node scripts/probe-upstream.mjs
