@@ -1,0 +1,38 @@
+name: probe-upstream
+
+# Diagnóstico manual: comprueba si el origen (API WordPress) responde desde un
+# runner de GitHub y publica el resultado como anotaciones. No modifica nada.
+# Se lanza a mano desde la pestaña Actions (Run workflow).
+
+on:
+  push:
+    branches:
+      - "arena/caa296ae-pelis"
+  workflow_dispatch:
+    inputs:
+      bases:
+        description: "Hosts a probar, separados por coma"
+        required: false
+        default: "https://ev.pelislatinohd.com,https://pelislatinohd.com"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Probe upstream API
+        env:
+          PELIS_BASES: ${{ inputs.bases }}
+        run: node scripts/probe-upstream.mjs
+        continue-on-error: true
+
+      - name: Resumen
+        run: echo "Ver anotaciones del paso anterior (pestaña Actions > este run)."
