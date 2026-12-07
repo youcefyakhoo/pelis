@@ -126,7 +126,12 @@ async function probeHome(base) {
       ms: Date.now() - t0,
       status: res.status,
       finalUrl: res.url,
-      note: `title="${title}"${moved ? " · REDIRIGE A OTRO HOST" : ""}`,
+      note:
+        `title="${title}"` +
+        ` len=${html.length}` +
+        (/wp-json|wp-content/i.test(html) ? " wp-markup" : "") +
+        ` body="${html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 100)}"` +
+        (moved ? " · REDIRIGE A OTRO HOST" : ""),
     };
   } catch (e) {
     return {
@@ -157,6 +162,23 @@ async function main() {
       home.ok ? "notice" : "error",
       `${host} [portada] ${home.ok ? "OK" : "FALLA"} status=${home.status} ${home.ms}ms final=${home.finalUrl} ${home.note}`
     );
+
+    // Rutas alternativas de la API: a veces el WAF bloquea /wp-json/wp/v2/...
+    // pero la API sigue viva en ?rest_route= o bajo /index.php.
+    for (const p of [
+      "/wp-json/",
+      "/?rest_route=/wp/v2/movies&per_page=1&_fields=id",
+      "/index.php/wp-json/wp/v2/movies?per_page=1&_fields=id",
+      "/wp-json/wp/v2/posts?per_page=1",
+      "/robots.txt",
+    ]) {
+      const r = await probe(`${base}${p}`, PROFILES.browser);
+      emit(
+        r.ok ? "notice" : "error",
+        `${host} [ruta ${p.split("?")[0]}] ${r.ok ? "OK" : "FALLA"} status=${r.status} ` +
+          `server=${r.server} ${r.note}`
+      );
+    }
 
     for (const [name, headers] of Object.entries(PROFILES)) {
       const url = `${base}/wp-json/wp/v2/${FIELD}`;
