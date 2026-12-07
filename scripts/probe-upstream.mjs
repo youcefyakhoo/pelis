@@ -44,13 +44,29 @@ const PROFILES = {
 
 const TIMEOUT_MS = Math.max(3000, Number(process.env.PROBE_TIMEOUT_MS || 20000));
 
-// GitHub Actions entiende estas líneas y las convierte en anotaciones.
+// GitHub Actions corta a 10 anotaciones por paso, así que NO se emite una por
+// prueba: se acumulan y al final se publica un único resumen.
 const isActions = process.env.GITHUB_ACTIONS === "true";
+const rows = [];
+let failures = 0;
 const emit = (level, msg) => {
   const clean = String(msg).replace(/\r?\n/g, " ⏎ ");
-  if (isActions) console.log(`::${level}::${clean}`);
+  if (level === "error") failures++;
+  rows.push(`${level === "error" ? "✗" : "✓"} ${clean}`);
   console.log(`[probe] ${level === "error" ? "FALLO" : "  ok "} ${clean}`);
 };
+
+function summary() {
+  const head = failures
+    ? `${failures} de ${rows.length} pruebas fallaron`
+    : `las ${rows.length} pruebas respondieron bien`;
+  if (isActions) {
+    // Una sola anotación, con todo el detalle.
+    console.log(`::${failures ? "error" : "notice"}::${head}\n${rows.join("\n")}`);
+  }
+  console.log(`[probe] resumen: ${head}`);
+  return failures;
+}
 
 async function probe(url, headers) {
   const t0 = Date.now();
@@ -192,6 +208,12 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  emit("error", `probe: ${e && (e.stack || e.message)}`);
-});
+main()
+  .then(() => {
+    // Exit 0 siempre: este workflow es diagnóstico, no un gate.
+    summary();
+  })
+  .catch((e) => {
+    emit("error", `probe: ${e && (e.stack || e.message)}`);
+    summary();
+  });
