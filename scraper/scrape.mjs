@@ -5,9 +5,31 @@ import { writeFileSync, mkdirSync } from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-const BASE = "https://ev.pelislatinohd.com";
-const API = `${BASE}/wp-json/wp/v2`;
+// El origen se puede cambiar sin tocar código: cuando el sitio cambia de
+// dominio basta con definir el repositorio/variable de entorno PELIS_BASE (o
+// PELIS_BASES con una lista de candidatos, ver scraper/update.mjs).
+let BASE = (process.env.PELIS_BASE || "https://ev.pelislatinohd.com").replace(/\/+$/, "");
+let API = process.env.PELIS_API || `${BASE}/wp-json/wp/v2`;
 const IMG = "https://image.tmdb.org/t/p";
+
+// Cambia el origen en caliente (lo usa el actualizador para probar candidatos).
+function setBase(base) {
+  BASE = String(base || "").replace(/\/+$/, "");
+  API = process.env.PELIS_API || `${BASE}/wp-json/wp/v2`;
+  return { base: BASE, api: API };
+}
+
+const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const HEADERS = {
+  "User-Agent": USER_AGENT,
+  Accept: "application/json, text/html;q=0.9, */*;q=0.8",
+  "Accept-Language": "es-PE,es;q=0.9,en;q=0.8",
+};
+// Ninguna petición puede quedarse colgada: sin timeout el worker se queda
+// "en progreso" hasta que GitHub cancela el job (y el catálogo no se guarda).
+const TIMEOUT_MS = Math.max(1000, Number(process.env.PELIS_HTTP_TIMEOUT_MS || 25000));
 
 // ---- config (tunable) ----
 const CONFIG = {
@@ -25,17 +47,41 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(__dirname, "..", "site", "data");
 
 // ---- helpers ----
-async function fetchAPI(url, retries = 3) {
+// Petición con timeout. `retryOn` decide qué se reintenta: un 404 no se
+// arregla reintentando, una caída de red o un 5xx sí.
+async function request(url, { retries = 3, as = "json" } = {}) {
+  let lastErr;
   for (let i = 0; i < retries; i++) {
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
-      if (!res.ok) throw new Error(`${res.status} ${url}`);
-      return await res.json();
+      const res = await fetch(url, {
+        headers: HEADERS,
+        redirect: "follow",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (res.ok) return as === "json" ? await res.json() : await res.text();
+
+      const err = new Error(`HTTP ${res.status} ${url}`);
+      err.status = res.status;
+      // 4xx (salvo 429) es definitivo: no hay nada que reintentar.
+      err.permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
+      throw err;
     } catch (e) {
-      if (i === retries - 1) throw e;
-      await new Promise((r) => setTimeout(r, 800));
+      lastErr = e;
+      if (e && e.permanent) throw e;
+      if (i === retries - 1) break;
+      // Backoff exponencial con jitter para no martillear un origen caído.
+      await new Promise((r) => setTimeout(r, 800 * 2 ** i + Math.floor(Math.random() * 300)));
     }
   }
+  throw lastErr;
+}
+
+function fetchAPI(url, retries = 3) {
+  return request(url, { retries, as: "json" });
+}
+
+function fetchText(url, retries = 2) {
+  return request(url, { retries, as: "text" });
 }
 
 function one(v) {
@@ -107,7 +153,9 @@ function parsePeople(v, imgSize = "w185") {
 
 async function total(urlPath) {
   const res = await fetch(`${API}/${urlPath}?per_page=5&_fields=id`, {
-    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+    headers: HEADERS,
+    redirect: "follow",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   return {
     total: Number(res.headers.get("x-wp-total") || 0),
@@ -128,9 +176,8 @@ async function resolveKeywords(items) {
   const worker = async (it) => {
     const url = `${BASE}/${it.type === "series" ? "series" : "movie"}/${encodeURIComponent(it.slug)}/`;
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
-      if (!res.ok) return;
-      const html = await res.text();
+      const html = await fetchText(url, 2);
+      if (!html) return;
       const names = [];
       const re = /<ul class="post-keywrds">([\s\S]*?)<\/ul>/i;
       const m = html.match(re);
@@ -327,12 +374,11 @@ async function scrapeEpisodesForShow(show) {
   const url = `${BASE}/series/${encodeURIComponent(show.slug)}/`;
   let html;
   try {
-    const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
-    if (!res.ok) return [];
-    html = await res.text();
+    html = await fetchText(url, 2);
   } catch (e) {
     return [];
   }
+  if (!html) return [];
 
   const out = [];
   // each season block
@@ -402,9 +448,8 @@ async function scrapeTagSlugs(tag, pages) {
   for (let page = 1; page <= pages; page++) {
     const url = page === 1 ? `${BASE}/tag/${tag}/` : `${BASE}/tag/${tag}/page/${page}/`;
     try {
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
-      if (!res.ok) break;
-      const html = await res.text();
+      const html = await fetchText(url, 2);
+      if (!html) break;
       const re = /<h3[^>]*>\s*<a[^>]*href="https:\/\/ev\.pelislatinohd\.com\/(?:peliculas|series)\/([^/#"]+)\/"/g;
       let m;
       while ((m = re.exec(html))) {
@@ -420,9 +465,14 @@ async function scrapeTagSlugs(tag, pages) {
 }
 
 export {
+  CONFIG,
   BASE,
   API,
-  CONFIG,
+  setBase,
+  HEADERS,
+  TIMEOUT_MS,
+  request,
+  fetchText,
   fetchAPI,
   one,
   gallery,

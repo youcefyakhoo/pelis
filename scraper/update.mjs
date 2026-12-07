@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
-  API,
+  API, // binding vivo: setBase() lo actualiza al origen elegido
   CONFIG,
   fetchAPI,
   decodeEntities,
@@ -19,6 +19,7 @@ import {
   scrapeRecentEpisodes,
   mapMovie,
   mapSeries,
+  setBase,
 } from "./scrape.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,60 @@ const CATALOG_PATH = path.join(OUT, "catalog.json");
 // How many historical pages to scan for "new arrivals" when a content page
 // published *before* the last crawl appears in recent results anyway.
 const LOOKBACK_PAGES = 5;
+
+// ---- origen (API WordPress) -------------------------------------------------
+// El sitio de origen cambia de dominio cada tanto y, cuando muere, la API
+// devuelve 404 o la conexión se corta. Sin esto el worker moría con
+// "TypeError: fetch failed" y nadie sabía qué host estaba caído.
+//
+// Candidatos, por orden:
+//   1. PELIS_BASES / PELIS_BASE (repositorio > variable > secret), lista por comas
+//   2. el host del último catálogo válido (catalog.meta.base)
+//   3. el host por defecto del scraper
+const DEFAULT_BASES = ["https://ev.pelislatinohd.com", "https://pelislatinohd.com"];
+
+function candidateBases(catalog) {
+  const list = [];
+  const push = (b) => {
+    const clean = String(b || "").trim().replace(/\/+$/, "");
+    if (clean && !list.includes(clean)) list.push(clean);
+  };
+  for (const raw of [process.env.PELIS_BASES, process.env.PELIS_BASE]) {
+    for (const b of String(raw || "").split(",")) push(b);
+  }
+  push(catalog && catalog.meta && catalog.meta.base);
+  for (const b of DEFAULT_BASES) push(b);
+  return list;
+}
+
+// Prueba cada candidato y devuelve el primero cuya API responde con JSON.
+// Devuelve { base, api } o null si ninguno sirve.
+async function resolveOrigin(bases) {
+  for (const base of bases) {
+    const api = `${base}/wp-json/wp/v2`;
+    const url = `${api}/movies?per_page=1&_fields=id`;
+    try {
+      const data = await fetchAPI(url, 1);
+      if (Array.isArray(data)) {
+        console.log(`[update] origen OK: ${base}`);
+        return { base, api };
+      }
+      console.log(`[update] ${base}: respuesta inesperada (no es un array), se descarta`);
+    } catch (e) {
+      const why = e.status ? `HTTP ${e.status}` : e.cause?.code || e.code || "";
+      console.log(`[update] ${base}: no sirve la API (${why || e.message})`);
+    }
+  }
+  return null;
+}
+
+// Deja constancia legible en el log y como anotación de GitHub Actions.
+function report(message, level = "warning") {
+  console.warn(`[update] ${message}`);
+  if (process.env.GITHUB_ACTIONS === "true") {
+    console.log(`::${level}::${String(message).replace(/\r?\n/g, " ⏎ ")}`);
+  }
+}
 
 // ---- helpers ----
 function loadCatalog() {
@@ -78,7 +133,7 @@ async function fetchSince(endpoint, after, mapper, seenIds) {
     try {
       raw = await fetchAPI(`${API}/${endpoint}?per_page=100&page=${page}&after=${encodeURIComponent(after)}&orderby=date&order=desc`);
     } catch (e) {
-      console.log(`[update] ${endpoint} page ${page}: ${e.message} (stop)`);
+      report(`${endpoint} página ${page}: ${e.message} (se detiene esa lista)`, "warning");
       break;
     }
     if (!Array.isArray(raw) || !raw.length) break;
@@ -112,6 +167,27 @@ async function main() {
   }
 
   const catalog = loadCatalog();
+
+  // 0) Resolver el origen ANTES de tocar el catálogo: si la API no responde,
+  //    se sale con aviso (exit 0) en vez de reventar el job cada 6 horas.
+  const bases = candidateBases(catalog);
+  console.log(`[update] candidatos de origen: ${bases.join(", ")}`);
+  const origin = await resolveOrigin(bases);
+  if (!origin) {
+    report(
+      "ningún origen responde la API (probados: " +
+        bases.join(", ") +
+        "). El catálogo NO se modifica. " +
+        "Si el sitio cambió de dominio, define PELIS_BASES con el host nuevo " +
+        "(repositorio > Settings > Secrets and variables > Actions > Variables).",
+      "notice"
+    );
+    // 0 = el worker hizo su trabajo (comprobó y no había nada que hacer).
+    // Así el job no se marca en rojo, que hasta ahora ocultaba el problema real.
+    return;
+  }
+  setBase(origin.base);
+
   const since = catalog.meta && catalog.meta.generatedAt
     ? catalog.meta.generatedAt
     : new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -175,7 +251,14 @@ async function main() {
   catalog.recentEpisodes = mergedRecent;
   catalog.meta = catalog.meta || {};
   catalog.meta.generatedAt = new Date().toISOString();
-  catalog.meta.total = await totals();
+  catalog.meta.base = origin.base; // el próximo run prueba primero el host bueno
+  // Los totales son solo informativos: si fallan NO deben tirar el trabajo ya
+  // hecho (antes se perdía toda la actualización por un fallo al final).
+  try {
+    catalog.meta.total = await totals();
+  } catch (e) {
+    report(`no se pudieron leer los totales (${e.message}); se conservan los anteriores`, "warning");
+  }
 
   saveCatalog(catalog);
 
@@ -206,5 +289,10 @@ main()
   })
   .catch((e) => {
     console.error(e);
+    const msg = `[update] FALLÓ: ${e && (e.message || e)}`;
+    if (process.env.GITHUB_ACTIONS === "true") {
+      console.log(`::error::${msg.replace(/\r?\n/g, " ⏎ ")}`);
+    }
+    console.error(msg);
     process.exit(1);
   });

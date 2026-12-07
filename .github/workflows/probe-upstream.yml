@@ -36,3 +36,11 @@ jobs:
 
       - name: Resumen
         run: echo "Ver anotaciones del paso anterior (pestaña Actions > este run)."
+
+      # Prueba el worker real ya corregido: debe avisar y salir con 0 en vez de
+      # reventar con "fetch failed" cuando el origen está muerto.
+      - name: Smoke test del updater
+        run: |
+          node scraper/update.mjs
+          echo "::notice::updater terminó con exit 0 (sin tocar el catálogo)"
+          git diff --stat -- data/ || true
