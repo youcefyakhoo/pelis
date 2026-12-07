@@ -105,6 +105,40 @@ async function probe(url, headers) {
   }
 }
 
+// Ficha de la portada: dice si el host sigue sirviendo el sitio, si redirige
+// a otro dominio (migración) y qué título devuelve.
+async function probeHome(base) {
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`${base}/`, {
+      headers: PROFILES.browser,
+      redirect: "follow",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const html = await res.text();
+    const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [, ""])[1]
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 90);
+    const moved = new URL(res.url).host !== new URL(base).host;
+    return {
+      ok: res.ok,
+      ms: Date.now() - t0,
+      status: res.status,
+      finalUrl: res.url,
+      note: `title="${title}"${moved ? " · REDIRIGE A OTRO HOST" : ""}`,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      ms: Date.now() - t0,
+      status: 0,
+      finalUrl: `${base}/`,
+      note: `${(e && e.cause && (e.cause.code || e.cause.message)) || e.message}`,
+    };
+  }
+}
+
 async function main() {
   console.log(`[probe] node ${process.version} · timeout ${TIMEOUT_MS} ms`);
   console.log(`[probe] bases: ${BASES.join(", ")}`);
@@ -117,6 +151,12 @@ async function main() {
     } catch (e) {
       emit("error", `DNS ${host} no resuelve: ${e.code || e.message}`);
     }
+
+    const home = await probeHome(base);
+    emit(
+      home.ok ? "notice" : "error",
+      `${host} [portada] ${home.ok ? "OK" : "FALLA"} status=${home.status} ${home.ms}ms final=${home.finalUrl} ${home.note}`
+    );
 
     for (const [name, headers] of Object.entries(PROFILES)) {
       const url = `${base}/wp-json/wp/v2/${FIELD}`;
