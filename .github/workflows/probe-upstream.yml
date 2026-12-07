@@ -1,19 +1,19 @@
 name: probe-upstream
 
-# Diagnóstico manual: comprueba si el origen (API WordPress) responde desde un
-# runner de GitHub y publica el resultado como anotaciones. No modifica nada.
-# Se lanza a mano desde la pestaña Actions (Run workflow).
+# Diagnóstico del origen (API WordPress) del catálogo.
+#
+# ¿Para qué sirve? Cuando "update-catalog" avisa de que ningún origen responde,
+# lanza este workflow a mano (Actions > probe-upstream > Run workflow) para ver,
+# en las anotaciones y en el Summary del run, qué host sigue sirviendo el sitio
+# y cuál perdió /wp-json. No modifica nada y nunca falla el job.
 
 on:
-  push:
-    branches:
-      - "arena/caa296ae-pelis"
   workflow_dispatch:
     inputs:
       bases:
         description: "Hosts a probar, separados por coma"
         required: false
-        default: "https://www.pelislatinohd.com,https://ev.pelislatinohd.com,https://pelislatinohd.com"
+        default: "https://ev.pelislatinohd.com,https://pelislatinohd.com"
 
 permissions:
   contents: read
@@ -21,6 +21,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -30,17 +31,5 @@ jobs:
 
       - name: Probe upstream API
         env:
-          PELIS_BASES: ${{ inputs.bases || 'https://ev.pelislatinohd.com,https://pelislatinohd.com,https://pelislatinohd.com.ve,https://pelislatinohd.tv,https://pelislatinohd.nu,https://pelislatinohd.la,https://pelislatinohd.net' }}
+          PELIS_BASES: ${{ inputs.bases }}
         run: node scripts/probe-upstream.mjs
-        continue-on-error: true
-
-      - name: Resumen
-        run: echo "Ver anotaciones del paso anterior (pestaña Actions > este run)."
-
-      # Prueba el worker real ya corregido: debe avisar y salir con 0 en vez de
-      # reventar con "fetch failed" cuando el origen está muerto.
-      - name: Smoke test del updater
-        run: |
-          node scraper/update.mjs
-          echo "::notice::updater terminó con exit 0 (sin tocar el catálogo)"
-          git diff --stat -- data/ || true

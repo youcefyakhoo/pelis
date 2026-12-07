@@ -99,6 +99,42 @@ disponibilidad real por plataforma (región `PE` por defecto) al catálogo.
 El workflow `.github/workflows/update-catalog.yml` actualiza el catálogo y las
 fichas sociales de forma programática.
 
+### Si el origen se cae o cambia de dominio
+
+El catálogo se nutre de la API WordPress del sitio de origen. Cuando ese sitio
+cambia de dominio, `/wp-json` deja de responder y **ningún catálogo puede
+actualizarse**: no es un fallo del worker, es que no hay de dónde leer.
+
+El updater lo detecta antes de tocar nada:
+
+1. Prueba los orígenes candidatos, por orden: variable de repositorio
+   `PELIS_BASES` → `meta.base` del último catálogo válido → los hosts por
+   defecto del scraper.
+2. Si **ninguno** responde, deja el catálogo intacto, publica un aviso
+   (`::notice::`) explicando qué hosts probó y **termina con éxito** (`exit 0`).
+   Así el job no se pinta de rojo cada 6 horas escondiendo el motivo real.
+
+Cuando el sitio reaparezca (en el mismo dominio o en otro), basta con:
+
+```
+Settings > Secrets and variables > Actions > Variables
+  PELIS_BASES = https://nuevo-dominio.com
+```
+
+…y el siguiente run vuelve a actualizar. No hay que tocar código.
+
+Para ver qué host está vivo en un momento dado, lanza el workflow
+**probe-upstream** (Actions > probe-upstream > Run workflow) o en local:
+
+```bash
+node scripts/probe-upstream.mjs
+PELIS_BASES="https://otro-dominio.com" node scripts/probe-upstream.mjs
+```
+
+Publica una línea por host (`portada` + `api`) en las anotaciones del run.
+Variables de entorno útiles: `PELIS_BASE`/`PELIS_BASES` (origen),
+`PELIS_HTTP_TIMEOUT_MS` (25 s por defecto) y `PELIS_DATA_DIR`.
+
 ## Despliegue y rutas
 
 GitHub Pages sirve este repo como **project site**, así que el sitio vive en
