@@ -13,6 +13,7 @@
 // Nunca escribe en el catálogo ni modifica datos: es solo lectura.
 
 import dns from "node:dns/promises";
+import { appendFileSync } from "node:fs";
 
 const FIELD = "movies?per_page=1&_fields=id,date,slug";
 
@@ -48,6 +49,7 @@ const TIMEOUT_MS = Math.max(3000, Number(process.env.PROBE_TIMEOUT_MS || 20000))
 // prueba: se acumulan y al final se publica un único resumen.
 const isActions = process.env.GITHUB_ACTIONS === "true";
 const rows = [];
+const hosts = [];
 let failures = 0;
 const emit = (level, msg) => {
   const clean = String(msg).replace(/\r?\n/g, " ⏎ ");
@@ -60,11 +62,27 @@ function summary() {
   const head = failures
     ? `${failures} de ${rows.length} pruebas fallaron`
     : `las ${rows.length} pruebas respondieron bien`;
-  if (isActions) {
-    // Una sola anotación, con todo el detalle.
-    console.log(`::${failures ? "error" : "notice"}::${head}\n${rows.join("\n")}`);
-  }
   console.log(`[probe] resumen: ${head}`);
+
+  // Detalle completo en el "Summary" del run (no entra en el límite de 10
+  // anotaciones y se lee cómodo en el navegador).
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try {
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `## Diagnóstico del origen\n\n${rows.map((r) => `- ${r}`).join("\n")}\n`
+      );
+    } catch {}
+  }
+
+  // Una anotación corta POR HOST: portada + API. Así se ve de un vistazo qué
+  // dominio sigue sirviendo el sitio y cuál perdió /wp-json.
+  for (const h of hosts) {
+    const line =
+      `${h.host} · portada=${h.home} · api=${h.api}` +
+      (h.ok ? " · USABLE" : "");
+    if (isActions) console.log(`::${h.ok ? "notice" : "error"}::${line}`);
+  }
   return failures;
 }
 
@@ -173,7 +191,11 @@ async function main() {
       emit("error", `DNS ${host} no resuelve: ${e.code || e.message}`);
     }
 
+    const rec = { host, home: "?", api: "?", ok: false };
+    hosts.push(rec);
+
     const home = await probeHome(base);
+    rec.home = home.ok ? `${home.status}` : home.status ? `${home.status}` : (home.note || "sin respuesta").slice(0, 24);
     emit(
       home.ok ? "notice" : "error",
       `${host} [portada] ${home.ok ? "OK" : "FALLA"} status=${home.status} ${home.ms}ms final=${home.finalUrl} ${home.note}`
@@ -204,6 +226,8 @@ async function main() {
         `status=${r.status} ${r.ms}ms server=${r.server} cf-ray=${r.cfRay} ` +
         `final=${r.finalUrl} ${r.note}${r.error ? ` · causa=${r.error}` : ""}`;
       emit(r.ok ? "notice" : "error", detail);
+      if (name === "minimal") rec.api = r.ok ? "OK" : String(r.status || r.note || "error").slice(0, 24);
+      if (r.ok) rec.ok = true;
     }
   }
 }
