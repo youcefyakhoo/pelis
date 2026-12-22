@@ -8,6 +8,7 @@
     "scrape": "node scraper/scrape.mjs",
     "update": "node scraper/update.mjs",
     "update:pelicinehd": "node scraper/update-pelicinehd.mjs",
+    "fill:ids": "node scripts/fill-tmdb-ids.mjs",
     "enrich": "node scripts/enrich-tmdb.mjs",
     "check:routes": "node scripts/check-routes.mjs",
     "check": "npm run -s check:player && npm run -s check:routes && npm run -s check:pages",

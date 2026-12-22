@@ -125,6 +125,17 @@ Es **aditivo**: nunca borra ni sobrescribe fichas, no toca `meta.base` ni
 (mismo slug o mismo título + año). Los items nuevos llevan `source: "pelicinehd"`
 y `sourceUrl`.
 
+El reproductor resuelve los servidores de `data/servers.json` con `{tmdb}` e
+`{imdb}`, así que una ficha sin esos ids no reproduce nada. Para completarlos:
+
+```bash
+node scripts/fill-tmdb-ids.mjs --source pelicinehd   # busca en TMDB (vía Chrome)
+node scripts/fill-tmdb-ids.mjs --dry-run --debug      # enseña qué haría
+```
+
+Solo escribe ids confirmados por año; si no hay coincidencia clara deja la ficha
+igual. `auto-update.ps1` ya ejecuta este paso después de cada tanda.
+
 Para automatizarlo en tu PC (Programador de tareas de Windows, cada 6 h):
 
 ```powershell

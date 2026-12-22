@@ -72,10 +72,11 @@ export async function connect({
 
   // Cloudflare intersticial: hay que esperar a que el navegador lo resuelva.
   const started = Date.now();
+  const host = new URL(origin).host;
   let ready = false;
   while (Date.now() - started < timeoutMs) {
     const state = await evaluate("({ href: location.href, title: document.title, ready: document.readyState })");
-    if (/pelicinehd\.com/.test(state.href) && !/momento|moment/i.test(state.title) && state.ready === "complete") {
+    if (String(state.href).includes(host) && !/momento|moment/i.test(state.title) && state.ready === "complete") {
       ready = true;
       break;
     }

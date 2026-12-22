@@ -92,6 +92,13 @@ try {
 
   if ($added -eq 0) { Log "sin novedades; fin."; exit 0 }
 
+  # Las fichas nuevas llegan sin tmdb/imdb, y sin ellos el reproductor no
+  # resuelve ningún servidor. Se completan desde la web de TMDB (mismo Chrome).
+  Log "rellenando ids de TMDB/IMDb de las fichas nuevas..."
+  $ids = Run $node @("scripts/fill-tmdb-ids.mjs", "--source", "pelicinehd")
+  $ids.Lines | ForEach-Object { Log ("  " + $_) }
+  if ($ids.Code -ne 0) { Log "AVISO: fill-tmdb-ids fallo; sigo con el catalogo tal cual" }
+
   Log "regenerando fichas sociales..."
   $pages = Run $node @("scripts/generate-social-pages.mjs")
   $pages.Lines | ForEach-Object { Log ("  " + $_) }
