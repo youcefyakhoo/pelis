@@ -125,6 +125,17 @@ Es **aditivo**: nunca borra ni sobrescribe fichas, no toca `meta.base` ni
 (mismo slug o mismo título + año). Los items nuevos llevan `source: "pelicinehd"`
 y `sourceUrl`.
 
+Para automatizarlo en tu PC (Programador de tareas de Windows, cada 6 h):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/auto-update.ps1
+```
+
+Hace una tanda (40 películas + 10 series por defecto), regenera las fichas y
+hace commit + push a `main`. Necesita Chrome abierto con debugging remoto y el
+PC encendido; si algo falta, sale sin error y lo deja en el log
+(`%LOCALAPPDATA%\pelis-auto-update\`).
+
 ### Si el origen se cae o cambia de dominio
 
 El catálogo se nutre de la API WordPress del sitio de origen. Cuando ese sitio
