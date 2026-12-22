@@ -17,7 +17,7 @@
 
 [CmdletBinding()]
 param(
-  [string]$Repo = (Split-Path -Parent $PSScriptRoot),
+  [string]$Repo = "",
   [int]$Movies = 40,
   [int]$Series = 10,
   [string]$Cdp = "http://127.0.0.1:9222"
@@ -35,7 +35,21 @@ function Log([string]$msg) {
   Add-Content -Path $logFile -Value $line
 }
 
+# PS 5.1 convierte el stderr de un exe en error terminante si
+# ErrorActionPreference es Stop; aqui se captura sin abortar.
+function Run([string]$exe, [string[]]$argv) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $out = & $exe @argv 2>&1
+    return @{ Code = $LASTEXITCODE; Lines = @($out | ForEach-Object { "$_" }) }
+  } finally {
+    $ErrorActionPreference = $prev
+  }
+}
+
 try {
+  if (-not $Repo) { $Repo = Split-Path -Parent $PSScriptRoot }
   Log "inicio (repo=$Repo, peliculas=$Movies, series=$Series)"
 
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -62,33 +76,38 @@ try {
     exit 0
   }
 
-  & $git pull --ff-only --quiet
-  if ($LASTEXITCODE -ne 0) { Log "git pull fallo (divergencia o red); salgo."; exit 0 }
+  $pull = Run $git @("pull", "--ff-only", "--quiet")
+  if ($pull.Code -ne 0) { Log "git pull fallo (divergencia o red); salgo."; exit 0 }
 
   $added = 0
   foreach ($job in @(@{ Type = "movie"; Limit = $Movies }, @{ Type = "series"; Limit = $Series })) {
     if ($job.Limit -le 0) { continue }
     Log ("buscando fichas nuevas: " + $job.Type + " (limit " + $job.Limit + ")")
-    $out = & $node "scraper/update-pelicinehd.mjs" --type $job.Type --limit $job.Limit 2>&1
-    $out | ForEach-Object { Log ("  " + $_) }
-    if ($LASTEXITCODE -ne 0) { Log "ERROR: el scraper fallo"; exit 2 }
-    $m = [regex]::Match(($out | Out-String), "(\d+) fichas nuevas")
+    $r = Run $node @("scraper/update-pelicinehd.mjs", "--type", $job.Type, "--limit", "$($job.Limit)")
+    $r.Lines | ForEach-Object { Log ("  " + $_) }
+    if ($r.Code -ne 0) { Log "ERROR: el scraper fallo"; exit 2 }
+    $m = [regex]::Match(($r.Lines -join "`n"), "(\d+) fichas nuevas")
     if ($m.Success) { $added += [int]$m.Groups[1].Value }
   }
 
   if ($added -eq 0) { Log "sin novedades; fin."; exit 0 }
 
   Log "regenerando fichas sociales..."
-  & $node "scripts/generate-social-pages.mjs" 2>&1 | ForEach-Object { Log ("  " + $_) }
+  $pages = Run $node @("scripts/generate-social-pages.mjs")
+  $pages.Lines | ForEach-Object { Log ("  " + $_) }
+  if ($pages.Code -ne 0) { Log "ERROR: generate-social-pages fallo"; exit 2 }
 
-  & $git add -A "data/catalog.json" "data/meta" "detalle"
+  $add = Run $git @("add", "-A", "data/catalog.json", "data/meta", "detalle")
+  if ($add.Code -ne 0) { Log "ERROR: git add fallo"; exit 2 }
   $staged = & $git diff --cached --name-only
   if (-not $staged) { Log "nada que commitear; fin."; exit 0 }
 
   $msg = "chore: catalogo PeliCineHD " + (Get-Date -Format "yyyy-MM-dd HH:mm")
-  & $git -c user.name="pelis-bot" -c user.email="pelis-bot@local" commit -m $msg --quiet
-  & $git push --quiet origin HEAD:main
-  if ($LASTEXITCODE -ne 0) { Log "ERROR: push fallo"; exit 2 }
+  $commit = Run $git @("-c", "user.name=pelis-bot", "-c", "user.email=pelis-bot@local", "commit", "-m", $msg, "--quiet")
+  if ($commit.Code -ne 0) { Log "ERROR: commit fallo"; $commit.Lines | ForEach-Object { Log ("  " + $_) }; exit 2 }
+
+  $push = Run $git @("push", "--quiet", "origin", "HEAD:main")
+  if ($push.Code -ne 0) { Log "ERROR: push fallo"; $push.Lines | ForEach-Object { Log ("  " + $_) }; exit 2 }
 
   Log ("OK: " + $added + " fichas publicadas (" + $msg + ")")
   exit 0
