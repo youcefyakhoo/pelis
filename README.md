@@ -99,6 +99,32 @@ disponibilidad real por plataforma (región `PE` por defecto) al catálogo.
 El workflow `.github/workflows/update-catalog.yml` actualiza el catálogo y las
 fichas sociales de forma programática.
 
+### Fuente PeliCineHD (sólo local, vía Chrome)
+
+`pelicinehd.com` usa el tema ToroFilm: no expone sus fichas en la API REST y está
+detrás de Cloudflare, que responde `403` a cualquier cliente que no sea un
+navegador real. Por eso **no puede actualizarse desde GitHub Actions**: el
+adaptador `scraper/pelicinehd.mjs` pide las páginas desde tu Chrome abierto
+(DevTools Protocol, puerto `9222`) y `scraper/update-pelicinehd.mjs` las agrega
+al catálogo.
+
+Requisitos: Chrome abierto con debugging remoto y haber visitado el sitio una vez
+(si Cloudflare muestra un captcha, resuélvelo en Chrome y reintenta).
+
+```bash
+node scraper/update-pelicinehd.mjs                  # 25 fichas
+node scraper/update-pelicinehd.mjs --limit 100
+node scraper/update-pelicinehd.mjs --type series --limit 40
+node scraper/update-pelicinehd.mjs --all            # ~3.800 fichas
+node scraper/update-pelicinehd.mjs --dry-run        # no escribe nada
+node scripts/generate-social-pages.mjs              # fichas Open Graph
+```
+
+Es **aditivo**: nunca borra ni sobrescribe fichas, no toca `meta.base` ni
+`meta.generatedAt` (los usa el updater de DooPlay) y salta títulos que ya existen
+(mismo slug o mismo título + año). Los items nuevos llevan `source: "pelicinehd"`
+y `sourceUrl`.
+
 ### Si el origen se cae o cambia de dominio
 
 El catálogo se nutre de la API WordPress del sitio de origen. Cuando ese sitio
