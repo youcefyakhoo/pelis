@@ -92,9 +92,16 @@ try {
 
   if ($added -eq 0) { Log "sin novedades; fin."; exit 0 }
 
-  # Los ids de TMDB/IMDb los rellena el workflow de GitHub Actions
+  # Los ids de TMDB los rellena el workflow de GitHub Actions
   # (enrich-tmdb --search-missing) con la API: la web de TMDB limita por IP y
   # desde aquí solo se consigue un 429. Ver scripts/fill-tmdb-ids.mjs.
+  #
+  # IMDb sí se puede rellenar sin navegador (buscador público de IMDb) y es el
+  # id que usan vidsrc/embed69 para las películas.
+  Log "rellenando ids de IMDb..."
+  $imdb = Run $node @("scripts/fill-imdb-ids.mjs", "--source", "pelicinehd")
+  $imdb.Lines | ForEach-Object { Log ("  " + $_) }
+  if ($imdb.Code -ne 0) { Log "AVISO: fill-imdb-ids fallo; sigo con el catalogo tal cual" }
 
   Log "regenerando fichas sociales..."
   $pages = Run $node @("scripts/generate-social-pages.mjs")
