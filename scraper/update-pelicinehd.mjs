@@ -135,6 +135,7 @@ function toCatalogItem(raw) {
     synopsis: raw.synopsis,
     source: "pelicinehd",
     sourceUrl: raw.sourceUrl,
+    player: raw.player || null,
   };
   if (raw.type === "series") {
     item.creator = [];

@@ -30,9 +30,17 @@ function cvCtx(item) {
       temporada: item.temporada || 1,
       episodio: item.episodio || 1,
       ...ids,
+      ...playerCtx(item),
     };
   }
-  return { slug: item.slug, tipo: "movie", ...ids };
+  return { slug: item.slug, tipo: "movie", ...ids, ...playerCtx(item) };
+}
+
+// Reproductor propio de la fuente (PeliCineHD): solo el id, nunca la URL del vídeo.
+function playerCtx(item) {
+  const p = item && item.player;
+  if (!p || !p.trid) return {};
+  return { trid: p.trid, trtype: p.trtype || 1, trembed: p.trembed || 0 };
 }
 
 // Atributos data-* del botón que abre el selector de servidores.
@@ -47,6 +55,9 @@ function cvAttrs(ctx, nombre) {
     // funcione también desde las tarjetas de episodios y de portada.
     ctx.imdb ? `data-cv-imdb="${esc(ctx.imdb)}"` : "",
     ctx.tmdb ? `data-cv-tmdb="${esc(ctx.tmdb)}"` : "",
+    ctx.trid ? `data-cv-trid="${esc(ctx.trid)}"` : "",
+    ctx.trid ? `data-cv-trtype="${esc(ctx.trtype || 1)}"` : "",
+    ctx.trid ? `data-cv-trembed="${esc(ctx.trembed || 0)}"` : "",
     nombre ? `data-cv-nombre="${esc(nombre)}"` : "",
   ].filter(Boolean).join(" ");
 }
@@ -66,7 +77,11 @@ function cvPintar(wrap, grupos, nombre) {
     .join("");
 
   const servidores = grupo.servidores
-    .map((s) => `<button type="button" class="cv-srv" data-cv-url="${esc(s.url)}" data-cv-nombre="${esc(nombre + " · " + s.nombre)}"><span class="cv-play">&#9654;</span>${esc(s.nombre)}</button>`)
+    .map((s) =>
+      s.externo
+        ? `<a class="cv-srv" href="${esc(s.url)}" target="_blank" rel="noopener" data-cv-nombre="${esc(nombre + " · " + s.nombre)}"><span class="cv-play">&#9654;</span>${esc(s.nombre)}</a>`
+        : `<button type="button" class="cv-srv" data-cv-url="${esc(s.url)}" data-cv-nombre="${esc(nombre + " · " + s.nombre)}"><span class="cv-play">&#9654;</span>${esc(s.nombre)}</button>`
+    )
     .join("");
 
   wrap.innerHTML = `
@@ -97,6 +112,23 @@ function cvDirectos(ctx) {
   const tmdb = String(ctx.tmdb || "").trim();
   const esEpisodio = ctx.tipo === "series" && ctx.temporada != null && ctx.episodio != null;
   const salida = [];
+
+  // Reproductor propio de PeliCineHD: la fuente original de la ficha. Va
+  // primero porque vidsrc/embed69 no tienen todos los títulos nuevos.
+  //
+  // OJO: no se puede incrustar. Su Cloudflare devuelve 403 a los iframes de
+  // otro dominio (la cookie de clearance no viaja en contextos de terceros),
+  // aunque la URL abra bien en una pestaña normal. Por eso va como enlace.
+  if (ctx.trid) {
+    salida.push({
+      nombre: "PeliCineHD (pestaña nueva)",
+      externo: true,
+      url:
+        `https://pelicinehd.com/?trembed=${encodeURIComponent(ctx.trembed || 0)}` +
+        `&trid=${encodeURIComponent(ctx.trid)}` +
+        `&trtype=${encodeURIComponent(ctx.trtype || 1)}`,
+    });
+  }
 
   if (esEpisodio) {
     if (/^\d+$/.test(tmdb)) {
@@ -1003,6 +1035,9 @@ document.addEventListener("click", (e) => {
         episodio: abrir.dataset.cvEpisodio,
         imdb: abrir.dataset.cvImdb || "",
         tmdb: abrir.dataset.cvTmdb || "",
+        trid: abrir.dataset.cvTrid || "",
+        trtype: abrir.dataset.cvTrtype || "",
+        trembed: abrir.dataset.cvTrembed || "",
       },
       abrir.dataset.cvNombre || ""
     );

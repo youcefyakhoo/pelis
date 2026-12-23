@@ -54,12 +54,29 @@ export async function connect({
     ws.addEventListener("error", () => reject(new Error(`No se pudo conectar al CDP de Chrome en ${cdp}`)), { once: true });
   });
 
-  const send = (method, params = {}) =>
+  const send = (method, params = {}, timeoutMs = 30000) =>
     new Promise((resolve, reject) => {
       const id = ++seq;
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`CDP sin respuesta a ${method} en ${timeoutMs} ms`));
+      }, timeoutMs);
+      pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
       ws.send(JSON.stringify({ id, method, params }));
     });
+
+  // Chrome congela los tabs en segundo plano y entonces Runtime.evaluate no
+  // responde: traer el tab al frente antes de evaluar.
+  await send("Page.bringToFront").catch(() => {});
 
   const evaluate = async (expression) => {
     const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
@@ -76,7 +93,7 @@ export async function connect({
   let ready = false;
   while (Date.now() - started < timeoutMs) {
     const state = await evaluate("({ href: location.href, title: document.title, ready: document.readyState })");
-    if (String(state.href).includes(host) && !/momento|moment/i.test(state.title) && state.ready === "complete") {
+    if (String(state.href).includes(host) && !/momento|moment/i.test(state.title)) {
       ready = true;
       break;
     }
@@ -216,6 +233,7 @@ export function parseItemPage(html, url) {
     title,
     slug: slugFromUrl(url),
     date: published ? published[1] : null,
+    player: parsePlayer(html),
     poster: normalizePoster(poster && poster[1]),
     backdrop: null,
     year: year ? Number(year[1]) : null,
@@ -235,6 +253,31 @@ export function parseItemPage(html, url) {
   }
 
   return item;
+}
+
+// Reproductor propio del sitio: el iframe apunta a
+// /?trembed=<n>&trid=<id>&trtype=<n> y las opciones llevan el nombre del server.
+export function parsePlayer(html) {
+  const srcs = [...String(html).matchAll(/(?:src|data-src)="([^"]*trembed=[^"]*)"/gi)].map((m) =>
+    m[1].replace(/&#0?38;/g, "&").replace(/&amp;/g, "&")
+  );
+  const servers = [...String(html).matchAll(/<span class="server">([\s\S]*?)<\/span>/gi)].map((m) => text(m[1]));
+  const seen = new Set();
+  const options = [];
+  for (const src of srcs) {
+    const trembed = src.match(/trembed=(\d+)/);
+    const trid = src.match(/trid=(\d+)/);
+    const trtype = src.match(/trtype=(\d+)/);
+    if (!trid || seen.has(trid[1])) continue;
+    seen.add(trid[1]);
+    options.push({
+      trembed: Number(trembed ? trembed[1] : 0),
+      trid: Number(trid[1]),
+      trtype: Number(trtype ? trtype[1] : 1),
+      server: servers[options.length] || null,
+    });
+  }
+  return options.length ? options[0] : null;
 }
 
 export function parseEpisodes(html) {
