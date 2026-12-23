@@ -17,7 +17,7 @@
      despliegues. Debe ejecutarse antes de cualquier recurso. -->
 <script>
 (function () {
-  var ROUTE = /^(detalle|peliculas|series|episodios|genero|pais|tag|animes|tendencias|imdb|home|privacidad|terminos|cookies|contacto|legal|css|js|data|index\.html)$/i;
+  var ROUTE = /^(detalle|peliculas|series|episodios|genero|pais|tag|animes|tendencias|estrenos|imdb|home|privacidad|terminos|cookies|contacto|legal|css|js|data|index\.html)$/i;
   var parts = location.pathname.split("/").filter(Boolean);
   var root = null;
   for (var i = 0; i < parts.length; i++) {
@@ -62,6 +62,7 @@
         <ul class="main-header">
           <li class="search-mob"><form id="searchform-mob"><input type="text" id="s-mob" placeholder="Buscar..." /><button type="submit" class="search-button"><span class="fas fa-search"></span></button></form></li>
           <li><a href="tendencias">Tendencias</a></li>
+          <li><a href="estrenos">Estrenos</a></li>
           <li><a href="peliculas" data-route="peliculas">Películas</a></li>
           <li class="has-sub">
             <a href="series" data-route="series">Series <span class="caret">&#9662;</span></a>
