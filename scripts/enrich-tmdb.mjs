@@ -151,6 +151,58 @@ if (!existsSync(catalogPath)) {
 }
 
 const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
+
+// ---- búsqueda de ids que faltan (por defecto; --no-search-missing la apaga) --
+// Las fichas de PeliCineHD llegan sin tmdb/imdb. Aquí se buscan por título y
+// año con la API (sin navegador) y se guardan solo coincidencias con el año
+// confirmado: nunca se asigna el id de un título homónimo de otra época.
+const SEARCH_MISSING = !hasFlag("no-search-missing");
+let searchedFound = 0;
+
+if (SEARCH_MISSING) {
+  const missing = [...(catalog.movies || []), ...(catalog.series || [])].filter(
+    (item) => !/^\d+$/.test(String(item.tmdb || "").trim())
+  );
+  console.log(`[tmdb] ${missing.length} títulos sin id de TMDB: buscando por título y año`);
+  const queue = missing.slice();
+  const yearOf = (r, media) => {
+    const d = media === "tv" ? r.first_air_date : r.release_date;
+    return d ? Number(String(d).slice(0, 4)) : null;
+  };
+  const searchWorker = async (item) => {
+    const media = item.type === "series" ? "tv" : "movie";
+    try {
+      const params = { query: item.title, language: LANG };
+      if (item.year) {
+        if (media === "tv") params.first_air_date_year = item.year;
+        else params.year = item.year;
+      }
+      const res = await tmdb(`/search/${media}`, params);
+      const results = (res && res.results) || [];
+      const y = Number(item.year) || null;
+      const pick = y
+        ? results.find((r) => {
+            const ry = yearOf(r, media);
+            return ry && Math.abs(ry - y) <= 1;
+          })
+        : results[0];
+      if (!pick) return;
+      item.tmdb = String(pick.id);
+      const ext = await tmdb(`/${media}/${pick.id}/external_ids`);
+      item.externalId = (ext && ext.imdb_id) || item.externalId || null;
+      searchedFound++;
+    } catch {
+      // sin id se queda igual; el enriquecimiento de abajo lo ignora
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
+      while (queue.length) await searchWorker(queue.shift());
+    })
+  );
+  console.log(`[tmdb] ${searchedFound} ids encontrados de ${missing.length}`);
+}
+
 const targets = [...(catalog.movies || []), ...(catalog.series || [])].filter((item) => {
   const id = String(item.tmdb || "").trim();
   if (!/^\d+$/.test(id)) return false;

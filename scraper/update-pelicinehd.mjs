@@ -158,6 +158,19 @@ async function main() {
     let scanned = 0;
     let skipped = 0;
 
+    // Guardado parcial: una corrida de --all dura decenas de minutos y si se
+    // corta a mitad no se debe perder lo ya importado (los ids ya asignados
+    // quedan en el catálogo y la siguiente corrida salta esos slugs).
+    const savePartial = () => {
+      const snap = {
+        ...catalog,
+        movies: [...catalog.movies, ...added.filter((x) => x.type === "movie")],
+        series: [...catalog.series, ...added.filter((x) => x.type === "series")],
+      };
+      writeFileSync(CATALOG_PATH, JSON.stringify(snap));
+      console.log(`[pelicinehd] guardado parcial (${added.length} fichas)`);
+    };
+
     for (const { url } of wanted) {
       if (added.length >= limit) break;
       const slug = decodeURIComponent(new URL(url).pathname.replace(/\/+$/, "").split("/").pop());
@@ -183,6 +196,7 @@ async function main() {
         existingTitles.add(titleKey);
         added.push(toCatalogItem(raw));
         console.log(`[pelicinehd] + ${raw.type} · ${raw.title} (${raw.year || "?"})`);
+        if (!opts.dryRun && added.length % 100 === 0) savePartial();
       } catch (e) {
         console.log(`[pelicinehd] error en ${url}: ${e.message}`);
       }
