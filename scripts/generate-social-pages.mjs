@@ -64,6 +64,7 @@ for (const item of items) {
 // real files too, not just SPA+pushState.
 const SECTIONS = [
   { path: "tendencias", title: "Tendencias", desc: "Películas y series en tendencia en PelisLatinoHD." },
+  { path: "estrenos", title: "Estrenos", desc: "Estrenos y novedades de películas y series en PelisLatinoHD." },
   { path: "peliculas", title: "Películas", desc: "Ver películas online gratis en HD en PelisLatinoHD." },
   { path: "series", title: "Series", desc: "Todas las series con temporadas y episodios en PelisLatinoHD." },
   { path: "episodios", title: "Episodios", desc: "Últimos episodios de tus series en PelisLatinoHD." },

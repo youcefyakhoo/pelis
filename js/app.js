@@ -493,6 +493,7 @@ async function route() {
     case "series": return renderListing("Series", CATALOG.series, parts[1], "/series");
     case "episodios": return renderEpisodesPage(parts[1]);
     case "tendencias": return renderTendencias(parts[1]);
+    case "estrenos": return renderEstrenos(parts[1]);
     case "imdb": return renderIMDb(parts[1]);
     case "animes": return renderTag("anime", parts[1]);
     case "tag": return parts[1] ? renderTagByName(parts[1], parts[2]) : renderHome();
@@ -600,6 +601,19 @@ function renderTendencias(pageStr) {
     <h1 class="page-title">Tendencias</h1>
     <p class="count-results">${items.length} títulos</p>
     ${paginatedList(items, page, "/tendencias")}`;
+  adMount();
+}
+
+function renderEstrenos(pageStr) {
+  const page = parseInt(pageStr, 10) || 1;
+  const thisYear = new Date().getFullYear();
+  const items = allItems()
+    .filter((x) => Number(x.year) >= thisYear - 1)
+    .sort((a, b) => (b.year || 0) - (a.year || 0) || String(b.date || "").localeCompare(String(a.date || "")));
+  root.innerHTML = `
+    <h1 class="page-title"><span class="fas fa-clapperboard"></span> Estrenos</h1>
+    <p class="count-results">${items.length} títulos de ${thisYear - 1} y ${thisYear}</p>
+    ${paginatedList(items, page, "/estrenos")}`;
   adMount();
 }
 
