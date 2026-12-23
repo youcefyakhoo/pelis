@@ -125,16 +125,30 @@ Es **aditivo**: nunca borra ni sobrescribe fichas, no toca `meta.base` ni
 (mismo slug o mismo título + año). Los items nuevos llevan `source: "pelicinehd"`
 y `sourceUrl`.
 
-El reproductor resuelve los servidores de `data/servers.json` con `{tmdb}` e
-`{imdb}`, así que una ficha sin esos ids no reproduce nada. Para completarlos:
+### Reproductores
+
+El envoltorio de PeliCineHD (`/?trembed=...&trid=...&trtype=...`) **no se puede
+incrustar**: su Cloudflare devuelve `403` a iframes de otro dominio. Pero ese
+envoltorio devuelve el iframe del reproductor final (`voe.sx`, `filemoon.sx`,
+`streamwish.to`...), que sí permite iframe. El catálogo guarda en
+`item.player.embed` (y en `ep.player.embed` para series) esa URL pública, y el
+selector la ofrece primero:
+
+```bash
+node scraper/backfill-player.mjs   # rellena trembed/trid/trtype desde la ficha
+node scraper/backfill-embeds.mjs   # resuelve player.embed (películas y episodios)
+```
+
+Como respaldo siguen `Embed69` (por IMDb, cubre ~96% del catálogo Antiguo),
+`VidSrc` (por IMDb/TMDB, muchos títulos nuevos devuelven 404) y el enlace a
+PeliCineHD en pestaña nueva. Para completar los ids de TMDB/IMDb:
 
 ```bash
 node scripts/fill-tmdb-ids.mjs --source pelicinehd   # busca en TMDB (vía Chrome)
-node scripts/fill-tmdb-ids.mjs --dry-run --debug      # enseña qué haría
+node scripts/fill-imdb-ids.mjs --source pelicinehd   # buscador público de IMDb
 ```
 
-Solo escribe ids confirmados por año; si no hay coincidencia clara deja la ficha
-igual. `auto-update.ps1` ya ejecuta este paso después de cada tanda.
+`auto-update.ps1` ya ejecuta `fill-imdb-ids` después de cada tanda.
 
 Para automatizarlo en tu PC (Programador de tareas de Windows, cada 6 h):
 

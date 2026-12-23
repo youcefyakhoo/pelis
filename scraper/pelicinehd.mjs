@@ -78,8 +78,8 @@ export async function connect({
   // responde: traer el tab al frente antes de evaluar.
   await send("Page.bringToFront").catch(() => {});
 
-  const evaluate = async (expression) => {
-    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  const evaluate = async (expression, timeoutMs = 30000) => {
+    const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
     if (r.exceptionDetails) {
       const ex = r.exceptionDetails.exception;
       throw new Error((ex && (ex.description || ex.value)) || "error al evaluar en la página");
@@ -127,6 +127,25 @@ export async function connect({
     }
   };
 
+  // Lotes en paralelo: el navegador hace varias peticiones a la vez al mismo
+  // origen, mucho más rápido que await secuencial para miles de fichas.
+  const fetchMany = async (urls, { batch = 12 } = {}) => {
+    const out = [];
+    for (let i = 0; i < urls.length; i += batch) {
+      const chunk = urls.slice(i, i + batch).map((u) => new URL(u, `${origin}/`).href);
+      const expression =
+        `Promise.allSettled(${JSON.stringify(chunk)}.map(u => ` +
+        `fetch(u, { credentials: "include" }).then(async r => { ` +
+        `const t = await r.text(); if (!r.ok) throw new Error(r.status + " " + u); return t; })))` +
+        `.then(rs => rs.map(r => r.status === "fulfilled" ` +
+        `? { ok: true, text: r.value } ` +
+        `: { ok: false, error: String((r.reason && r.reason.message) || r.reason) }))`;
+      const res = await evaluate(expression, 120000);
+      out.push(...res);
+    }
+    return out;
+  };
+
   const close = async () => {
     try {
       ws.close();
@@ -138,7 +157,7 @@ export async function connect({
     }
   };
 
-  return { evaluate, fetchText, close, base: origin };
+  return { evaluate, fetchText, fetchMany, close, base: origin };
 }
 
 // ---- utilidades de HTML ----
@@ -278,6 +297,21 @@ export function parsePlayer(html) {
     });
   }
   return options.length ? options[0] : null;
+}
+
+// URL del reproductor final que devuelve /?trembed=...&trid=...&trtype=...
+// (voe.sx, filemoon.sx, streamwish.to, ...). Esos hosts SÍ permiten incrustar,
+// a diferencia del envoltorio de pelicinehd.com (Cloudflare 403 a iframes).
+export function parseEmbedUrl(html) {
+  const m = String(html).match(/<iframe[^>]*\bsrc\s*=\s*"([^"]+)"/i);
+  if (!m) return null;
+  let url = m[1]
+    .replace(/&#0?38;/g, "&")
+    .replace(/&amp;/g, "&")
+    .trim();
+  if (url.startsWith("//")) url = `https:${url}`;
+  if (!/^https?:\/\//i.test(url)) return null;
+  return url;
 }
 
 export function parseEpisodes(html) {

@@ -19,7 +19,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { connect, discover, parseItemPage } from "./pelicinehd.mjs";
+import { connect, discover, parseEmbedUrl, parseItemPage } from "./pelicinehd.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -193,9 +193,22 @@ async function main() {
           skipped++;
           continue;
         }
+        const item = toCatalogItem(raw);
+        // Resuelve el embed directo (voe, filemoon...) para que reproduzca
+        // dentro de la web; el envoltorio de pelicinehd.com da 403 en iframes.
+        if (item.player && item.player.trid) {
+          try {
+            const w =
+              `https://pelicinehd.com/?trembed=${item.player.trembed || 0}` +
+              `&trid=${item.player.trid}&trtype=${item.player.trtype || 1}`;
+            item.player.embed = parseEmbedUrl(await session.fetchText(w));
+          } catch (e) {
+            console.log(`[pelicinehd] sin embed directo en ${item.title}: ${e.message}`);
+          }
+        }
         existingSlugs.add(`${raw.type}:${raw.slug}`);
         existingTitles.add(titleKey);
-        added.push(toCatalogItem(raw));
+        added.push(item);
         console.log(`[pelicinehd] + ${raw.type} · ${raw.title} (${raw.year || "?"})`);
         if (!opts.dryRun && added.length % 100 === 0) savePartial();
       } catch (e) {

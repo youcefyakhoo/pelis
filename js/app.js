@@ -36,11 +36,18 @@ function cvCtx(item) {
   return { slug: item.slug, tipo: "movie", ...ids, ...playerCtx(item) };
 }
 
-// Reproductor propio de la fuente (PeliCineHD): solo el id, nunca la URL del vídeo.
+// Reproductor propio de la fuente (PeliCineHD): el id y el embed público que
+// devuelve su envoltorio (voe, filemoon, streamwish...), nunca la URL del vídeo.
 function playerCtx(item) {
   const p = item && item.player;
   if (!p || !p.trid) return {};
-  return { trid: p.trid, trtype: p.trtype || 1, trembed: p.trembed || 0 };
+  return {
+    trid: p.trid,
+    trtype: p.trtype || 1,
+    trembed: p.trembed || 0,
+    embed: p.embed || "",
+    server: p.server || "",
+  };
 }
 
 // Atributos data-* del botón que abre el selector de servidores.
@@ -58,6 +65,8 @@ function cvAttrs(ctx, nombre) {
     ctx.trid ? `data-cv-trid="${esc(ctx.trid)}"` : "",
     ctx.trid ? `data-cv-trtype="${esc(ctx.trtype || 1)}"` : "",
     ctx.trid ? `data-cv-trembed="${esc(ctx.trembed || 0)}"` : "",
+    ctx.embed ? `data-cv-embed="${esc(ctx.embed)}"` : "",
+    ctx.server ? `data-cv-server="${esc(ctx.server)}"` : "",
     nombre ? `data-cv-nombre="${esc(nombre)}"` : "",
   ].filter(Boolean).join(" ");
 }
@@ -113,12 +122,17 @@ function cvDirectos(ctx) {
   const esEpisodio = ctx.tipo === "series" && ctx.temporada != null && ctx.episodio != null;
   const salida = [];
 
-  // Reproductor propio de PeliCineHD: la fuente original de la ficha. Va
-  // primero porque vidsrc/embed69 no tienen todos los títulos nuevos.
-  //
-  // OJO: no se puede incrustar. Su Cloudflare devuelve 403 a los iframes de
-  // otro dominio (la cookie de clearance no viaja en contextos de terceros),
-  // aunque la URL abra bien en una pestaña normal. Por eso va como enlace.
+  // Reproductor real de PeliCineHD (embed directo: voe, filemoon, streamwish...).
+  // Va primero porque vidsrc/embed69 no tienen muchos títulos nuevos y este
+  // sí se puede incrustar. El envoltorio de pelicinehd.com NO se puede
+  // incrustar (Cloudflare 403 a iframes de otro dominio), así que queda como
+  // enlace de respaldo en pestaña nueva.
+  if (ctx.embed) {
+    salida.push({
+      nombre: ctx.server ? `PeliCineHD · ${ctx.server}` : "PeliCineHD",
+      url: ctx.embed,
+    });
+  }
   if (ctx.trid) {
     salida.push({
       nombre: "PeliCineHD (pestaña nueva)",
@@ -143,13 +157,15 @@ function cvDirectos(ctx) {
   }
 
   if (/^tt\d+$/.test(imdb)) {
-    salida.push({
-      nombre: "VidSrc (Español)",
-      url: `https://vidsrc.sh/embed/movie?imdb=${encodeURIComponent(imdb)}&ds_lang=es`,
-    });
+    // Embed69 cubre casi todo el catálogo (96% en muestra) y no falla en
+    // títulos recientes donde vidsrc devuelve 404, así que va antes.
     salida.push({
       nombre: "Embed69",
       url: `https://embed69.org/f/${encodeURIComponent(imdb)}/`,
+    });
+    salida.push({
+      nombre: "VidSrc (Español)",
+      url: `https://vidsrc.sh/embed/movie?imdb=${encodeURIComponent(imdb)}&ds_lang=es`,
     });
   }
   return salida;
@@ -969,7 +985,7 @@ function renderEpisodes(show) {
         ${seasons.map((s, i) => {
           const eps = bySeason[s].map((ep) => `
             <li>
-              <a href="javascript:void(0)" ${cvAttrs(cvCtx({ slug: show.slug, type: "series", temporada: ep.season, episodio: ep.episode, externalId: show.externalId, tmdb: show.tmdb }), `${show.title} - T${ep.season} E${ep.episode}`)}>
+              <a href="javascript:void(0)" ${cvAttrs(cvCtx({ slug: show.slug, type: "series", temporada: ep.season, episodio: ep.episode, externalId: show.externalId, tmdb: show.tmdb, player: ep.player }), `${show.title} - T${ep.season} E${ep.episode}`)}>
                 <span class="num">T${ep.season} E${ep.episode}</span>
                 <span class="episode-title">${esc(ep.title || `Episodio ${ep.episode}`)}</span>
                 ${ep.date ? `<span class="ep-date">${esc(ep.date)}</span>` : ""}
@@ -1038,6 +1054,8 @@ document.addEventListener("click", (e) => {
         trid: abrir.dataset.cvTrid || "",
         trtype: abrir.dataset.cvTrtype || "",
         trembed: abrir.dataset.cvTrembed || "",
+        embed: abrir.dataset.cvEmbed || "",
+        server: abrir.dataset.cvServer || "",
       },
       abrir.dataset.cvNombre || ""
     );
