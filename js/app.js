@@ -153,7 +153,7 @@ function cvDirectos(ctx) {
              `&episode=${encodeURIComponent(ctx.episodio)}&ds_lang=es`,
       });
     }
-    return salida;
+    return numerarServidores(salida);
   }
 
   if (/^tt\d+$/.test(imdb)) {
@@ -168,7 +168,15 @@ function cvDirectos(ctx) {
       url: `https://vidsrc.sh/embed/movie?imdb=${encodeURIComponent(imdb)}&ds_lang=es`,
     });
   }
-  return salida;
+  return numerarServidores(salida);
+}
+
+// Nombres neutros y numerados: "Servidor 1", "Servidor 2 (pestaña nueva)"...
+function numerarServidores(lista) {
+  return lista.map((s, i) => ({
+    ...s,
+    nombre: `Servidor ${i + 1}${s.externo ? " (pestaña nueva)" : ""}`,
+  }));
 }
 
 // Abre el selector de servidores de ev.pelislatinohd.com.
